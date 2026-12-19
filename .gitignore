@@ -1,0 +1,16 @@
+# Compiled AutoHotkey executables
+*.exe
+
+# Temporary and backup files
+*.tmp
+*.log
+*.bak
+*.old
+
+# Editor settings
+.vscode/
+.idea/
+
+# Windows metadata
+Thumbs.db
+Desktop.ini
