@@ -28,6 +28,7 @@ global gRepeatEdit := 0
 global gInfiniteCheck := 0
 global gLibraryGui := 0
 global gMacroList := 0
+global gMacroNameEdit := 0
 global gMacroDir := A_AppData "\PersonalMacro\Macros"
 global gLastMouseX := -1
 global gLastMouseY := -1
@@ -83,30 +84,42 @@ if !gKeyHook || !gMouseHook {
 }
 
 ShowMacroLibrary() {
-    global gLibraryGui, gMacroList, gMacroDir, gGui
+    global gLibraryGui, gMacroList, gMacroDir, gGui, gMacroNameEdit
     try gLibraryGui.Destroy()
     DirCreate(gMacroDir)
-    gLibraryGui := Gui("+Owner" gGui.Hwnd " +AlwaysOnTop -MaximizeBox -Theme", "Macro library")
+    gLibraryGui := Gui("+Owner" gGui.Hwnd " +AlwaysOnTop -MaximizeBox -Theme", "Macros")
     gLibraryGui.BackColor := "FFFFFF"
     gLibraryGui.SetFont("s9 c111111", "Segoe UI")
-    gLibraryGui.AddText("x10 y8 w280 h20", "Saved macros")
-    gMacroList := gLibraryGui.AddListBox("x10 y30 w280 h190")
+    gLibraryGui.AddText("x10 y8 w280 h18", "Macro name")
+    gMacroNameEdit := gLibraryGui.AddEdit("x10 y28 w280 h24", "")
+    gLibraryGui.AddText("x10 y57 w280 h18", "Saved macros — select one to load, play or rename")
+    gMacroList := gLibraryGui.AddListBox("x10 y78 w280 h150")
     Loop Files, gMacroDir "\*.pmacro", "F" {
         macroName := RegExReplace(A_LoopFileName, "\.pmacro$")
         gMacroList.Add([macroName])
     }
-    saveBtn := gLibraryGui.AddButton("x10 y228 w88 h28", "SAVE CURRENT")
-    loadBtn := gLibraryGui.AddButton("x106 y228 w88 h28", "LOAD")
-    playBtn := gLibraryGui.AddButton("x202 y228 w88 h28", "PLAY")
-    deleteBtn := gLibraryGui.AddButton("x10 y262 w136 h28", "DELETE")
-    refreshBtn := gLibraryGui.AddButton("x154 y262 w136 h28", "REFRESH")
+    gMacroList.OnEvent("Change", MacroSelectionChanged)
+    saveBtn := gLibraryGui.AddButton("x10 y236 w136 h28", "SAVE / CREATE")
+    loadBtn := gLibraryGui.AddButton("x154 y236 w66 h28", "LOAD")
+    playBtn := gLibraryGui.AddButton("x224 y236 w66 h28", "PLAY")
+    renameBtn := gLibraryGui.AddButton("x10 y270 w88 h28", "RENAME")
+    deleteBtn := gLibraryGui.AddButton("x106 y270 w88 h28", "DELETE")
+    refreshBtn := gLibraryGui.AddButton("x202 y270 w88 h28", "REFRESH")
     saveBtn.OnEvent("Click", SaveCurrentMacro)
     loadBtn.OnEvent("Click", LoadSelectedMacro)
     playBtn.OnEvent("Click", PlaySelectedMacro)
+    renameBtn.OnEvent("Click", RenameSelectedMacro)
     deleteBtn.OnEvent("Click", DeleteSelectedMacro)
     refreshBtn.OnEvent("Click", (*) => ShowMacroLibrary())
-    gLibraryGui.Show("w300 h300")
+    gLibraryGui.Show("w300 h308")
 }
+
+MacroSelectionChanged(ctrl, *) {
+    global gMacroNameEdit
+    if (ctrl.Value && IsObject(gMacroNameEdit))
+        gMacroNameEdit.Value := ctrl.Text
+}
+
 
 SelectedMacroPath() {
     global gMacroList, gMacroDir
@@ -116,30 +129,31 @@ SelectedMacroPath() {
 }
 
 SaveCurrentMacro(*) {
-    global gEvents, gRecording, gMacroDir
+    global gEvents, gRecording, gMacroDir, gMacroNameEdit
     if gRecording
         StopRecording()
     if !gEvents.Length {
         MsgBox("There is no recording to save yet.", "Personal Macro", "Icon!")
         return
     }
-    result := InputBox("Enter a name for this macro:", "Save macro")
-    if (result.Result != "OK")
+    if !IsObject(gMacroNameEdit) {
+        MsgBox("Open the Macros tab and enter a name first.", "Personal Macro", "Icon!")
         return
-    name := Trim(result.Value)
+    }
+    name := Trim(gMacroNameEdit.Value)
     name := RegExReplace(name, '[<>:"/\\|?*]', "_")
     name := Trim(name, " .")
     if (name = "") {
-        MsgBox("Enter a valid name.", "Personal Macro", "Icon!")
+        MsgBox("Enter a macro name in the field above the list.", "Personal Macro", "Icon!")
         return
     }
     DirCreate(gMacroDir)
-    path := gMacroDir "\" name ".pmacro"
+    path := gMacroDir "\\" name ".pmacro"
     data := "PERSONALMACRO1" Chr(10)
     for ev in gEvents {
-        if (ev.type = "move") {
-            data .= ev.t "|move|" ev.x "|" ev.y "|||||" Chr(10)
-        } else {
+        if (ev.type = "move")
+            data .= ev.t "|" ev.type "|" ev.x "|" ev.y "|||||" Chr(10)
+        else {
             kind := ev.key.kind
             vk := kind = "key" ? ev.key.vk : 0
             sc := kind = "key" ? ev.key.sc : 0
@@ -157,6 +171,35 @@ SaveCurrentMacro(*) {
         MsgBox("Could not save macro." Chr(10) err.Message, "Personal Macro", "Iconx")
     }
 }
+
+RenameSelectedMacro(*) {
+    global gMacroNameEdit, gMacroDir
+    oldPath := SelectedMacroPath()
+    if (oldPath = "" || !IsObject(gMacroNameEdit))
+        return
+    newName := Trim(gMacroNameEdit.Value)
+    newName := RegExReplace(newName, '[<>:"/\\|?*]', "_")
+    newName := Trim(newName, " .")
+    if (newName = "") {
+        MsgBox("Enter a valid name.", "Personal Macro", "Icon!")
+        return
+    }
+    newPath := gMacroDir "\\" newName ".pmacro"
+    if (StrLower(oldPath) = StrLower(newPath))
+        return
+    if FileExist(newPath) {
+        MsgBox("A macro with this name already exists.", "Personal Macro", "Icon!")
+        return
+    }
+    try {
+        FileMove(oldPath, newPath)
+        ShowMacroLibrary()
+        SetStatus("RENAMED: " newName, "008040")
+    } catch as err {
+        MsgBox("Could not rename macro." Chr(10) err.Message, "Personal Macro", "Iconx")
+    }
+}
+
 
 LoadMacroFromPath(path) {
     global gEvents
